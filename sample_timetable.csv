@@ -1,0 +1,16 @@
+facultyName,facultyEmail,subject,labId,weekDay,sessionStart,sessionEnd,duration,department,year,section
+Dr. John Smith,john.smith@college.edu,Data Structures Lab,CC1,1,09:00,11:00,120,Computer Science,2,A
+Prof. Mary Johnson,mary.j@college.edu,Database Management Lab,CC1,1,11:30,13:00,90,Computer Science,3,B
+Dr. Robert Davis,robert.d@college.edu,Web Development Lab,CC2,1,14:00,16:00,120,Information Technology,2,A
+Prof. Sarah Wilson,sarah.w@college.edu,Operating Systems Lab,CC1,2,09:00,11:00,120,Computer Science,3,A
+Dr. Michael Brown,michael.b@college.edu,Computer Networks Lab,CC2,2,11:30,13:30,120,Computer Science,4,B
+Prof. Emily Taylor,emily.t@college.edu,Python Programming Lab,CC1,2,14:00,15:30,90,Computer Science,1,A
+Dr. David Martinez,david.m@college.edu,Machine Learning Lab,CC2,3,09:00,11:30,150,Computer Science,4,A
+Prof. Lisa Anderson,lisa.a@college.edu,Software Engineering Lab,CC1,3,11:30,13:00,90,Computer Science,3,B
+Dr. James Thomas,james.t@college.edu,Mobile App Development,CC2,3,14:00,16:00,120,Information Technology,3,A
+Prof. Jennifer White,jennifer.w@college.edu,Data Analytics Lab,CC1,4,09:00,11:00,120,Computer Science,2,B
+Dr. William Harris,william.h@college.edu,Compiler Design Lab,CC2,4,11:30,13:30,120,Computer Science,4,A
+Prof. Patricia Clark,patricia.c@college.edu,Computer Graphics Lab,CC1,4,14:00,16:00,120,Computer Science,3,A
+Dr. Richard Lewis,richard.l@college.edu,AI & Expert Systems,CC2,5,09:00,11:00,120,Computer Science,4,B
+Prof. Linda Walker,linda.w@college.edu,Cloud Computing Lab,CC1,5,11:30,13:00,90,Information Technology,3,A
+Dr. Charles Hall,charles.h@college.edu,Cybersecurity Lab,CC2,5,14:00,16:00,120,Computer Science,4,A

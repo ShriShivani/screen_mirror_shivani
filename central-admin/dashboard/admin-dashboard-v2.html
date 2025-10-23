@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>🔒 Central Admin Dashboard</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="admin-dashboard-v2.css">
+</head>
+<body>
+    <!-- Passkey Screen -->
+    <div id="passkeyScreen">
+        <div class="passkey-container">
+            <i class="fas fa-lock lock-icon"></i>
+            <h2>Central Admin Access</h2>
+            <p>Enter passkey to access the dashboard</p>
+            <div class="passkey-input-group">
+                <input type="password" id="passkeyInput" class="passkey-input" placeholder="Enter admin passkey" autocomplete="off">
+                <i class="fas fa-eye toggle-passkey" onclick="togglePasskeyVisibility()"></i>
+            </div>
+            <button class="btn btn-primary btn-custom w-100" onclick="verifyPasskey()">
+                <i class="fas fa-sign-in-alt"></i> Unlock Dashboard
+            </button>
+            <div id="passkeyError" style="color: var(--danger); margin-top: 1rem; display: none;"></div>
+            <div id="passkeyAttempts" class="passkey-attempts" style="display: none;"></div>
+        </div>
+    </div>
+
+    <!-- Main Dashboard -->
+    <div id="dashboardContent">
+        <div class="header">
+            <h1>
+                <i class="fas fa-shield-alt"></i> Central Admin Dashboard
+                <span style="margin-left: auto; font-size: 0.8rem; opacity: 0.9;">
+                    <i class="fas fa-clock"></i> <span id="currentTime"></span>
+                </span>
+            </h1>
+            <div class="subtitle">Lab Management System - Automated Session Control & Timetable Management</div>
+        </div>
+
+        <div class="main-container">
+            <!-- Automated Banner -->
+            <div class="automated-session-banner" id="automatedBanner">
+                <div class="d-flex justify-content-between align-items-center">
+                    <div>
+                        <h4><i class="fas fa-robot"></i> Automated Session Active</h4>
+                        <p class="mb-0" id="sessionInfo">Loading...</p>
+                    </div>
+                    <button class="btn btn-light btn-sm" onclick="viewActiveSession()">
+                        <i class="fas fa-eye"></i> View
+                    </button>
+                </div>
+            </div>
+
+            <!-- Stats -->
+            <div class="stats-grid">
+                <div class="stat-card">
+                    <div class="icon" style="color: var(--info);"><i class="fas fa-calendar-alt"></i></div>
+                    <div class="number" id="totalSessions">0</div>
+                    <div class="label">Timetable Entries</div>
+                </div>
+                <div class="stat-card active" id="activeSessionCard">
+                    <div class="icon"><i class="fas fa-play-circle"></i></div>
+                    <div class="number" id="activeSessions">0</div>
+                    <div class="label">Active Sessions</div>
+                </div>
+                <div class="stat-card">
+                    <div class="icon" style="color: var(--success);"><i class="fas fa-users"></i></div>
+                    <div class="number" id="totalStudents">0</div>
+                    <div class="label">Students Online</div>
+                </div>
+                <div class="stat-card">
+                    <div class="icon" style="color: var(--warning);"><i class="fas fa-file-csv"></i></div>
+                    <div class="number" id="totalExports">0</div>
+                    <div class="label">Exported Reports</div>
+                </div>
+            </div>
+
+            <!-- Tabs -->
+            <div class="tabs-container">
+                <ul class="nav nav-tabs" role="tablist">
+                    <li class="nav-item">
+                        <button class="nav-link active" data-bs-toggle="tab" data-bs-target="#timetableTab">
+                            <i class="fas fa-calendar-week"></i> Timetable
+                        </button>
+                    </li>
+                    <li class="nav-item">
+                        <button class="nav-link" data-bs-toggle="tab" data-bs-target="#reportsTab">
+                            <i class="fas fa-file-download"></i> Reports
+                        </button>
+                    </li>
+                    <li class="nav-item">
+                        <button class="nav-link" data-bs-toggle="tab" data-bs-target="#requestsTab">
+                            <i class="fas fa-clipboard-list"></i> Requests
+                        </button>
+                    </li>
+                    <li class="nav-item">
+                        <button class="nav-link" data-bs-toggle="tab" data-bs-target="#screenTab">
+                            <i class="fas fa-desktop"></i> Screen Monitor
+                        </button>
+                    </li>
+                    <li class="nav-item">
+                        <button class="nav-link" data-bs-toggle="tab" data-bs-target="#sessionsTab">
+                            <i class="fas fa-chalkboard-teacher"></i> Sessions
+                        </button>
+                    </li>
+                    <li class="nav-item">
+                        <button class="nav-link" data-bs-toggle="tab" data-bs-target="#systemTab">
+                            <i class="fas fa-cog"></i> System
+                        </button>
+                    </li>
+                </ul>
+
+                <div class="tab-content">
+                    <!-- Timetable Tab -->
+                    <div class="tab-pane fade show active" id="timetableTab">
+                        <h3><i class="fas fa-calendar-week"></i> Timetable Management</h3>
+                        <p class="text-muted mb-4">Upload and manage automated lab sessions</p>
+
+                        <div class="card mb-4">
+                            <div class="card-header"><h5 class="card-title mb-0"><i class="fas fa-cloud-upload-alt"></i> Upload Timetable</h5></div>
+                            <div class="card-body">
+                                <div class="upload-area" id="uploadArea" onclick="document.getElementById('timetableFile').click()">
+                                    <i class="fas fa-cloud-upload-alt fa-3x text-primary mb-3"></i>
+                                    <h5>Upload Timetable CSV/Excel</h5>
+                                    <p class="text-muted">Click or drag & drop</p>
+                                    <small class="text-muted">Supported: .csv, .xlsx, .xls</small>
+                                    <input type="file" id="timetableFile" accept=".csv,.xlsx,.xls" style="display: none;" onchange="handleFileUpload(event)">
+                                </div>
+                                <div class="form-check mt-3">
+                                    <input class="form-check-input" type="checkbox" id="replaceExisting">
+                                    <label class="form-check-label" for="replaceExisting">Replace existing timetable</label>
+                                </div>
+                                <div class="mt-3">
+                                    <button class="btn btn-outline-primary btn-custom" onclick="downloadSampleTimetable()">
+                                        <i class="fas fa-download"></i> Download Sample
+                                    </button>
+                                </div>
+                                <div id="uploadStatus" class="mt-3"></div>
+                            </div>
+                        </div>
+
+                        <div class="card">
+                            <div class="card-header d-flex justify-content-between align-items-center">
+                                <h5 class="card-title mb-0"><i class="fas fa-list"></i> Current Timetable</h5>
+                                <div>
+                                    <button class="btn btn-sm btn-success btn-custom" onclick="showAddSessionModal()">
+                                        <i class="fas fa-plus"></i> Add
+                                    </button>
+                                    <button class="btn btn-sm btn-primary btn-custom" onclick="loadTimetable()">
+                                        <i class="fas fa-sync"></i> Refresh
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="card-body">
+                                <div id="timetableContent">
+                                    <div class="loading"><i class="fas fa-spinner fa-spin"></i><p>Loading...</p></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Reports Tab -->
+                    <div class="tab-pane fade" id="reportsTab">
+                        <h3><i class="fas fa-file-download"></i> Automated Reports</h3>
+                        <p class="text-muted mb-4">CSV reports auto-generated on session end</p>
+                        <div class="card">
+                            <div class="card-header d-flex justify-content-between">
+                                <h5 class="card-title mb-0"><i class="fas fa-folder-open"></i> Generated Reports</h5>
+                                <button class="btn btn-sm btn-primary btn-custom" onclick="loadExports()">
+                                    <i class="fas fa-sync"></i> Refresh
+                                </button>
+                            </div>
+                            <div class="card-body">
+                                <div id="exportsContent">
+                                    <div class="loading"><i class="fas fa-spinner fa-spin"></i><p>Loading...</p></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Requests Tab -->
+                    <div class="tab-pane fade" id="requestsTab">
+                        <h3><i class="fas fa-clipboard-list"></i> Faculty Requests</h3>
+                        <p class="text-muted mb-4">Review timetable change requests</p>
+                        <div class="card">
+                            <div class="card-header d-flex justify-content-between">
+                                <h5 class="card-title mb-0"><i class="fas fa-inbox"></i> Pending</h5>
+                                <button class="btn btn-sm btn-primary btn-custom" onclick="loadRequests()">
+                                    <i class="fas fa-sync"></i> Refresh
+                                </button>
+                            </div>
+                            <div class="card-body">
+                                <div id="requestsContent">
+                                    <div class="loading"><i class="fas fa-spinner fa-spin"></i><p>Loading...</p></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Screen Monitor Tab -->
+                    <div class="tab-pane fade" id="screenTab">
+                        <h3><i class="fas fa-desktop"></i> Real-Time Screen Monitoring</h3>
+                        <p class="text-muted mb-4">Monitor all student screens in real-time via WebRTC</p>
+                        
+                        <div class="card mb-3">
+                            <div class="card-body">
+                                <div class="d-flex justify-content-between align-items-center">
+                                    <div>
+                                        <h5 class="mb-0">Connected Students: <span id="connectedCount">0</span></h5>
+                                        <small class="text-muted">Auto-monitoring active</small>
+                                    </div>
+                                    <button class="btn btn-primary btn-custom" onclick="refreshScreens()">
+                                        <i class="fas fa-sync"></i> Refresh All
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div id="studentsGrid" class="students-grid">
+                            <div class="empty-state">
+                                <i class="fas fa-desktop"></i>
+                                <p>No students connected yet</p>
+                                <small class="text-muted">Students will appear here when they login to lab computers</small>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Sessions Management Tab -->
+                    <div class="tab-pane fade" id="sessionsTab">
+                        <h3><i class="fas fa-chalkboard-teacher"></i> Session Management</h3>
+                        <p class="text-muted mb-4">Manage current lab sessions and create new ones</p>
+
+                        <div class="card mb-4">
+                            <div class="card-header d-flex justify-content-between align-items-center">
+                                <h5 class="card-title mb-0"><i class="fas fa-plus-circle"></i> Create New Session</h5>
+                            </div>
+                            <div class="card-body">
+                                <form id="createSessionForm" class="row g-3">
+                                    <div class="col-md-6">
+                                        <label class="form-label">Subject *</label>
+                                        <input type="text" class="form-control" id="sessionSubject" required>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label class="form-label">Faculty Name *</label>
+                                        <input type="text" class="form-control" id="sessionFaculty" required>
+                                    </div>
+                                    <div class="col-md-3">
+                                        <label class="form-label">Year</label>
+                                        <select class="form-select" id="sessionYear">
+                                            <option value="1">1st Year</option>
+                                            <option value="2">2nd Year</option>
+                                            <option value="3">3rd Year</option>
+                                            <option value="4">4th Year</option>
+                                        </select>
+                                    </div>
+                                    <div class="col-md-3">
+                                        <label class="form-label">Department</label>
+                                        <input type="text" class="form-control" id="sessionDepartment" value="Computer Science">
+                                    </div>
+                                    <div class="col-md-3">
+                                        <label class="form-label">Section</label>
+                                        <input type="text" class="form-control" id="sessionSection" value="A">
+                                    </div>
+                                    <div class="col-md-3">
+                                        <label class="form-label">Periods</label>
+                                        <input type="number" class="form-control" id="sessionPeriods" value="2" min="1">
+                                    </div>
+                                    <div class="col-12">
+                                        <button type="button" class="btn btn-success btn-custom" onclick="createManualSession()">
+                                            <i class="fas fa-play-circle"></i> Start Session Now
+                                        </button>
+                                    </div>
+                                </form>
+                                <div id="sessionCreateStatus" class="mt-3"></div>
+                            </div>
+                        </div>
+
+                        <div class="card">
+                            <div class="card-header d-flex justify-content-between align-items-center">
+                                <h5 class="card-title mb-0"><i class="fas fa-list"></i> Active Sessions</h5>
+                                <button class="btn btn-sm btn-primary btn-custom" onclick="loadActiveSessions()">
+                                    <i class="fas fa-sync"></i> Refresh
+                                </button>
+                            </div>
+                            <div class="card-body">
+                                <div id="activeSessionsContent">
+                                    <div class="loading"><i class="fas fa-spinner fa-spin"></i><p>Loading sessions...</p></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- System Tab -->
+                    <div class="tab-pane fade" id="systemTab">
+                        <h3><i class="fas fa-cog"></i> System Status</h3>
+                        <p class="text-muted mb-4">Monitor scheduler and system health</p>
+                        <div class="row">
+                            <div class="col-md-6">
+                                <div class="card">
+                                    <div class="card-header"><h5 class="card-title mb-0"><i class="fas fa-robot"></i> Scheduler</h5></div>
+                                    <div class="card-body">
+                                        <div id="schedulerStatus">
+                                            <div class="loading"><i class="fas fa-spinner fa-spin"></i><p>Checking...</p></div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="card">
+                                    <div class="card-header"><h5 class="card-title mb-0"><i class="fas fa-users"></i> Students</h5></div>
+                                    <div class="card-body">
+                                        <div id="studentsStatus">
+                                            <p class="text-center text-muted">No active sessions</p>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="card mt-3">
+                            <div class="card-header"><h5 class="card-title mb-0"><i class="fas fa-tools"></i> Actions</h5></div>
+                            <div class="card-body">
+                                <button class="btn btn-warning btn-custom me-2" onclick="manualTriggerScheduler()">
+                                    <i class="fas fa-bolt"></i> Trigger Scheduler
+                                </button>
+                                <button class="btn btn-danger btn-custom" onclick="emergencyClear()">
+                                    <i class="fas fa-exclamation-triangle"></i> Emergency Clear
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Session Modal -->
+    <div class="modal fade" id="sessionModal" tabindex="-1">
+        <div class="modal-dialog modal-lg">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title"><i class="fas fa-plus"></i> <span id="modalTitle">Add Session</span></h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <form id="sessionForm">
+                        <input type="hidden" id="sessionId">
+                        <div class="row">
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">Faculty Name *</label>
+                                <input type="text" class="form-control" id="facultyName" required>
+                            </div>
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">Faculty Email</label>
+                                <input type="email" class="form-control" id="facultyEmail">
+                            </div>
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">Subject *</label>
+                                <input type="text" class="form-control" id="subject" required>
+                            </div>
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">Lab ID *</label>
+                                <select class="form-select" id="labId" required>
+                                    <option value="CC1">CC1</option>
+                                    <option value="CC2">CC2</option>
+                                    <option value="CC3">CC3</option>
+                                </select>
+                            </div>
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">Day *</label>
+                                <select class="form-select" id="weekDay" required>
+                                    <option value="1">Monday</option>
+                                    <option value="2">Tuesday</option>
+                                    <option value="3">Wednesday</option>
+                                    <option value="4">Thursday</option>
+                                    <option value="5">Friday</option>
+                                    <option value="6">Saturday</option>
+                                </select>
+                            </div>
+                            <div class="col-md-3 mb-3">
+                                <label class="form-label">Start *</label>
+                                <input type="time" class="form-control" id="sessionStart" required>
+                            </div>
+                            <div class="col-md-3 mb-3">
+                                <label class="form-label">End *</label>
+                                <input type="time" class="form-control" id="sessionEnd" required>
+                            </div>
+                            <div class="col-md-4 mb-3">
+                                <label class="form-label">Department</label>
+                                <input type="text" class="form-control" id="department">
+                            </div>
+                            <div class="col-md-4 mb-3">
+                                <label class="form-label">Year</label>
+                                <input type="number" class="form-control" id="year" min="1" max="4">
+                            </div>
+                            <div class="col-md-4 mb-3">
+                                <label class="form-label">Section</label>
+                                <input type="text" class="form-control" id="section">
+                            </div>
+                        </div>
+                    </form>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="button" class="btn btn-primary" onclick="saveSession()">
+                        <i class="fas fa-save"></i> Save
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.socket.io/4.5.4/socket.io.min.js"></script>
+    <script src="admin-dashboard-v2.js"></script>
+</body>
+</html>

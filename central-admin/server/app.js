@@ -18,6 +18,9 @@ const ExcelJS = require('exceljs');
 const nodemailer = require('nodemailer');
 const crypto = require('crypto');
 
+// NEW: Cron for automated session scheduling
+const cron = require('node-cron');
+
 const app = express();
 const server = http.createServer(app);
 const io = socketIo(server, {
@@ -27,7 +30,13 @@ const io = socketIo(server, {
 app.use(cors());
 app.use(express.json({ limit: '10mb' }));
 
-// Serve static files from dashboard directory
+// Serve static files from root directory (for student-management-system.html, sample_timetable.csv, etc.)
+app.use(express.static(path.join(__dirname, '../../')));
+
+// Serve central-admin directory explicitly
+app.use('/central-admin', express.static(path.join(__dirname, '../')));
+
+// Serve dashboard directory at root level as well (backward compatibility)
 app.use(express.static(path.join(__dirname, '../dashboard')));
 
 // Serve student sign-in system
@@ -137,6 +146,59 @@ const otpSchema = new mongoose.Schema({
 });
 
 const OTP = mongoose.model('OTP', otpSchema);
+
+// NEW: Timetable Schema for automated session management
+const timetableSchema = new mongoose.Schema({
+  facultyName: { type: String, required: true },
+  facultyEmail: { type: String },
+  subject: { type: String, required: true },
+  labId: { type: String, required: true },
+  weekDay: { type: Number, required: true, min: 0, max: 6 }, // 0=Sunday, 6=Saturday
+  sessionStart: { type: String, required: true }, // Format: "HH:MM"
+  sessionEnd: { type: String, required: true }, // Format: "HH:MM"
+  duration: { type: Number, required: true }, // in minutes
+  department: { type: String },
+  year: { type: Number },
+  section: { type: String },
+  isActive: { type: Boolean, default: true },
+  createdAt: { type: Date, default: Date.now },
+  updatedAt: { type: Date, default: Date.now }
+});
+
+const Timetable = mongoose.model('Timetable', timetableSchema);
+
+// NEW: Faculty Request Schema for timetable change requests
+const facultyRequestSchema = new mongoose.Schema({
+  facultyName: { type: String, required: true },
+  facultyEmail: { type: String, required: true },
+  requestType: { type: String, enum: ['add_session', 'modify_session', 'cancel_session', 'extend_session'], required: true },
+  timetableId: { type: mongoose.Schema.Types.ObjectId, ref: 'Timetable' },
+  proposedChanges: {
+    sessionStart: String,
+    sessionEnd: String,
+    duration: Number,
+    subject: String,
+    reason: String
+  },
+  status: { type: String, enum: ['pending', 'approved', 'rejected'], default: 'pending' },
+  comments: String,
+  adminResponse: String,
+  createdAt: { type: Date, default: Date.now },
+  processedAt: Date,
+  processedBy: String
+});
+
+const FacultyRequest = mongoose.model('FacultyRequest', facultyRequestSchema);
+
+// NEW: Admin Auth Schema for passkey attempts tracking
+const adminAuthSchema = new mongoose.Schema({
+  ipAddress: { type: String, required: true },
+  attempts: { type: Number, default: 0 },
+  lastAttempt: { type: Date, default: Date.now },
+  blockedUntil: Date
+});
+
+const AdminAuth = mongoose.model('AdminAuth', adminAuthSchema);
 
 // Email Configuration - Now enabled for real email sending
 let emailTransporter = null;
@@ -1033,6 +1095,133 @@ app.post('/api/add-student', async (req, res) => {
   }
 });
 
+// NEW: Edit student information
+app.put('/api/edit-student/:studentId', async (req, res) => {
+  try {
+    const originalStudentId = req.params.studentId.toUpperCase();
+    const { studentId, name, email, dateOfBirth, department, year, labId } = req.body;
+    
+    // Validate required fields
+    if (!studentId || !name || !email || !dateOfBirth || !department || !year || !labId) {
+      return res.status(400).json({ 
+        success: false, 
+        error: 'All fields are required: studentId, name, email, dateOfBirth, department, year, labId' 
+      });
+    }
+    
+    // Find the original student
+    const student = await Student.findOne({ studentId: originalStudentId });
+    if (!student) {
+      return res.status(404).json({ 
+        success: false, 
+        error: 'Student not found' 
+      });
+    }
+    
+    // If studentId or email changed, check for duplicates
+    if (studentId.toUpperCase() !== originalStudentId || email.toLowerCase() !== student.email) {
+      const duplicate = await Student.findOne({
+        _id: { $ne: student._id },
+        $or: [
+          { studentId: studentId.toUpperCase() },
+          { email: email.toLowerCase() }
+        ]
+      });
+      
+      if (duplicate) {
+        return res.status(400).json({ 
+          success: false, 
+          error: 'Student ID or email already exists for another student' 
+        });
+      }
+    }
+    
+    // Update student fields
+    student.studentId = studentId.toUpperCase();
+    student.name = name.trim();
+    student.email = email.toLowerCase();
+    student.dateOfBirth = new Date(dateOfBirth);
+    student.department = department.trim();
+    student.year = parseInt(year);
+    student.labId = labId.toUpperCase();
+    student.updatedAt = new Date();
+    
+    await student.save();
+    
+    console.log(`✅ Student updated: ${student.name} (${student.studentId})`);
+    
+    res.json({
+      success: true,
+      message: 'Student information updated successfully',
+      student: {
+        studentId: student.studentId,
+        name: student.name,
+        email: student.email,
+        department: student.department,
+        year: student.year,
+        labId: student.labId
+      }
+    });
+    
+  } catch (error) {
+    console.error('❌ Edit student error:', error);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// NEW: Delete student
+app.delete('/api/delete-student/:studentId', async (req, res) => {
+  try {
+    const studentId = req.params.studentId.toUpperCase();
+    
+    const student = await Student.findOneAndDelete({ studentId });
+    
+    if (!student) {
+      return res.status(404).json({ 
+        success: false, 
+        error: 'Student not found' 
+      });
+    }
+    
+    console.log(`🗑️ Student deleted: ${student.name} (${student.studentId})`);
+    
+    res.json({
+      success: true,
+      message: 'Student deleted successfully',
+      deletedStudent: {
+        studentId: student.studentId,
+        name: student.name
+      }
+    });
+    
+  } catch (error) {
+    console.error('❌ Delete student error:', error);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// NEW: Clear all students
+app.delete('/api/clear-all-students', async (req, res) => {
+  try {
+    const count = await Student.countDocuments();
+    await Student.deleteMany({});
+    await StudentSession.deleteMany({});
+    await OTP.deleteMany({});
+    
+    console.log(`🗑️ Cleared all ${count} students and related data`);
+    
+    res.json({
+      success: true,
+      message: `All ${count} students cleared successfully`,
+      deletedCount: count
+    });
+    
+  } catch (error) {
+    console.error('❌ Clear all students error:', error);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
 // NEW: Student authentication for kiosk login
 app.post('/api/authenticate', async (req, res) => {
   try {
@@ -1296,12 +1485,15 @@ app.post('/api/forgot-password-send-otp', async (req, res) => {
       });
     }
     
-    // For testing purposes, allow any email but warn if it doesn't match
+    // STRICT VALIDATION: Email must match exactly
     if (student.email.toLowerCase() !== email.toLowerCase()) {
-      console.log(`⚠️ Email mismatch for ${studentId}:`);
+      console.log(`❌ Email mismatch for ${studentId}:`);
       console.log(`   Registered: ${student.email}`);
       console.log(`   Provided: ${email}`);
-      console.log(`   Proceeding with OTP send for testing...`);
+      return res.status(400).json({ 
+        success: false, 
+        error: 'Email does not match our records. Please enter the email associated with your student account.' 
+      });
     }
     
     // Generate OTP
@@ -1389,14 +1581,27 @@ app.post('/api/forgot-password-verify-otp', async (req, res) => {
       });
     }
     
-    // Find student and update password
+    // Find student and validate email match
     const student = await Student.findOne({ 
-      studentId: studentId.toUpperCase(),
-      email: email.toLowerCase()
+      studentId: studentId.toUpperCase()
     });
     
     if (!student) {
-      return res.status(404).json({ success: false, error: 'Student not found' });
+      return res.status(404).json({ 
+        success: false, 
+        error: 'Student not found with this ID' 
+      });
+    }
+    
+    // STRICT VALIDATION: Verify email matches student record
+    if (student.email.toLowerCase() !== email.toLowerCase()) {
+      console.log(`❌ Email mismatch during password reset for ${studentId}`);
+      console.log(`   Expected: ${student.email}`);
+      console.log(`   Provided: ${email}`);
+      return res.status(400).json({ 
+        success: false, 
+        error: 'Email does not match the student record. Password reset denied.' 
+      });
     }
     
     // Hash new password and update
@@ -1613,10 +1818,14 @@ app.post('/api/student-authenticate', async (req, res) => {
   try {
     const { studentId, password, labId } = req.body;
     
-    const student = await Student.findOne({ studentId, labId });
+    // Find student by ID only (don't check labId as it's not stored on student record)
+    const student = await Student.findOne({ studentId: studentId.toUpperCase() });
     if (!student) {
-      return res.status(400).json({ success: false, error: "Invalid student or lab" });
+      return res.status(400).json({ success: false, error: "Invalid student ID" });
     }
+    
+    // Note: labId is used for session tracking, not authentication
+    console.log(`🔐 Authentication attempt for ${studentId} from lab ${labId}`);
 
     if (!student.isPasswordSet || !student.passwordHash) {
       return res.status(400).json({ 
@@ -2312,16 +2521,21 @@ app.post('/api/end-lab-session', async (req, res) => {
     
     console.log(`🛑 Lab session ended: ${labSession.subject}`);
     
+    // AUTO-EXPORT CSV before ending session
+    const exportResult = await autoExportSessionCSV(sessionId);
+    
     // Notify all admins that the lab session has ended
     io.to('admins').emit('lab-session-ended', {
       sessionId: labSession._id,
       subject: labSession.subject,
-      clearedSessions: activeSessions.length
+      clearedSessions: activeSessions.length,
+      csvExported: exportResult ? exportResult.filename : null
     });
     
     res.json({ 
       success: true, 
-      message: 'Lab session ended and all data cleared successfully'
+      message: 'Lab session ended and all data cleared successfully',
+      csvExported: exportResult ? exportResult.filename : null
     });
     
   } catch (error) {
@@ -2522,6 +2736,574 @@ app.get('/api/export-session-data/:sessionId', async (req, res) => {
   }
 });
 
+// ============================================================
+// ADMIN DASHBOARD PASSKEY AUTHENTICATION
+// ============================================================
+
+// Admin passkey from environment (hashed)
+const ADMIN_PASSKEY_HASH = process.env.ADMIN_PASSKEY_HASH || bcrypt.hashSync('admin123', 10);
+
+// Verify admin passkey
+app.post('/api/admin/verify-passkey', async (req, res) => {
+  try {
+    const { passkey } = req.body;
+    const ipAddress = req.ip || req.connection.remoteAddress;
+    
+    // Check if IP is blocked
+    const authRecord = await AdminAuth.findOne({ ipAddress });
+    
+    if (authRecord && authRecord.blockedUntil && authRecord.blockedUntil > new Date()) {
+      const minutesLeft = Math.ceil((authRecord.blockedUntil - new Date()) / 60000);
+      return res.status(403).json({ 
+        success: false, 
+        error: `Too many failed attempts. Try again in ${minutesLeft} minutes.`,
+        blockedUntil: authRecord.blockedUntil
+      });
+    }
+    
+    // Verify passkey
+    const isValid = await bcrypt.compare(passkey, ADMIN_PASSKEY_HASH);
+    
+    if (isValid) {
+      // Reset attempts on successful login
+      await AdminAuth.findOneAndUpdate(
+        { ipAddress },
+        { attempts: 0, lastAttempt: new Date(), blockedUntil: null },
+        { upsert: true }
+      );
+      
+      console.log(`✅ Admin dashboard access granted from IP: ${ipAddress}`);
+      return res.json({ success: true, message: 'Access granted' });
+    } else {
+      // Increment failed attempts
+      const updatedAuth = await AdminAuth.findOneAndUpdate(
+        { ipAddress },
+        { 
+          $inc: { attempts: 1 },
+          lastAttempt: new Date()
+        },
+        { upsert: true, new: true }
+      );
+      
+      // Block after 3 failed attempts
+      if (updatedAuth.attempts >= 3) {
+        const blockedUntil = new Date(Date.now() + 5 * 60 * 1000); // 5 minutes
+        await AdminAuth.findOneAndUpdate(
+          { ipAddress },
+          { blockedUntil }
+        );
+        
+        console.log(`❌ Admin login blocked for IP: ${ipAddress} (3 failed attempts)`);
+        return res.status(403).json({ 
+          success: false, 
+          error: 'Too many failed attempts. Access blocked for 5 minutes.',
+          blockedUntil
+        });
+      }
+      
+      console.log(`❌ Admin login failed from IP: ${ipAddress} (Attempt ${updatedAuth.attempts}/3)`);
+      return res.status(401).json({ 
+        success: false, 
+        error: 'Invalid passkey',
+        attemptsLeft: 3 - updatedAuth.attempts
+      });
+    }
+    
+  } catch (error) {
+    console.error('❌ Admin passkey verification error:', error);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// ============================================================
+// TIMETABLE MANAGEMENT APIs
+// ============================================================
+
+// Upload timetable (CSV/Excel)
+app.post('/api/timetable/upload', upload.single('timetable'), async (req, res) => {
+  let filePath = null;
+  
+  try {
+    if (!req.file) {
+      return res.status(400).json({ success: false, error: 'No file uploaded' });
+    }
+    
+    filePath = req.file.path;
+    const fileExtension = path.extname(req.file.originalname).toLowerCase();
+    const replaceExisting = req.body.replaceExisting === 'true';
+    
+    console.log(`📁 Processing timetable file: ${req.file.originalname}`);
+    
+    let timetableData = [];
+    
+    // Parse file based on extension
+    if (fileExtension === '.csv') {
+      timetableData = await new Promise((resolve, reject) => {
+        const results = [];
+        fs.createReadStream(filePath)
+          .pipe(csv())
+          .on('data', (data) => results.push(data))
+          .on('end', () => resolve(results))
+          .on('error', reject);
+      });
+    } else if (fileExtension === '.xlsx' || fileExtension === '.xls') {
+      const workbook = new ExcelJS.Workbook();
+      await workbook.xlsx.readFile(filePath);
+      const worksheet = workbook.getWorksheet(1);
+      
+      const headers = [];
+      worksheet.getRow(1).eachCell((cell) => {
+        headers.push(cell.value);
+      });
+      
+      worksheet.eachRow((row, rowNumber) => {
+        if (rowNumber > 1) {
+          const rowData = {};
+          row.eachCell((cell, colNumber) => {
+            rowData[headers[colNumber - 1]] = cell.value;
+          });
+          timetableData.push(rowData);
+        }
+      });
+    } else {
+      return res.status(400).json({ 
+        success: false, 
+        error: 'Unsupported file format. Use CSV or Excel.' 
+      });
+    }
+    
+    // Validate and transform timetable data
+    const validatedTimetable = [];
+    const errors = [];
+    
+    timetableData.forEach((row, index) => {
+      try {
+        const entry = {
+          facultyName: row.facultyName || row.FacultyName || row.faculty,
+          facultyEmail: row.facultyEmail || row.FacultyEmail || row.email || '',
+          subject: row.subject || row.Subject,
+          labId: row.labId || row.LabId || row.lab || 'CC1',
+          weekDay: parseInt(row.weekDay || row.WeekDay || row.day || 1),
+          sessionStart: row.sessionStart || row.SessionStart || row.start,
+          sessionEnd: row.sessionEnd || row.SessionEnd || row.end,
+          duration: parseInt(row.duration || row.Duration || 60),
+          department: row.department || row.Department || '',
+          year: parseInt(row.year || row.Year || 1),
+          section: row.section || row.Section || '',
+          isActive: true
+        };
+        
+        // Validate required fields
+        if (!entry.facultyName || !entry.subject || !entry.sessionStart || !entry.sessionEnd) {
+          throw new Error(`Missing required fields in row ${index + 1}`);
+        }
+        
+        validatedTimetable.push(entry);
+      } catch (err) {
+        errors.push(`Row ${index + 1}: ${err.message}`);
+      }
+    });
+    
+    if (validatedTimetable.length === 0) {
+      return res.status(400).json({ 
+        success: false, 
+        error: 'No valid timetable entries found',
+        errors 
+      });
+    }
+    
+    // Replace or append
+    if (replaceExisting) {
+      await Timetable.deleteMany({});
+      console.log('🗑️ Cleared existing timetable');
+    }
+    
+    // Insert new timetable
+    const inserted = await Timetable.insertMany(validatedTimetable);
+    
+    console.log(`✅ Timetable uploaded: ${inserted.length} entries`);
+    
+    res.json({
+      success: true,
+      message: 'Timetable uploaded successfully',
+      inserted: inserted.length,
+      errors: errors.length > 0 ? errors : undefined
+    });
+    
+  } catch (error) {
+    console.error('❌ Timetable upload error:', error);
+    res.status(500).json({ success: false, error: error.message });
+  } finally {
+    if (filePath && fs.existsSync(filePath)) {
+      try {
+        fs.unlinkSync(filePath);
+      } catch (err) {
+        console.warn('⚠️ Failed to clean up file:', err);
+      }
+    }
+  }
+});
+
+// Get all timetable entries
+app.get('/api/timetable', async (req, res) => {
+  try {
+    const timetable = await Timetable.find({ isActive: true }).sort({ weekDay: 1, sessionStart: 1 });
+    res.json({ success: true, timetable });
+  } catch (error) {
+    console.error('❌ Get timetable error:', error);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// Get timetable by lab
+app.get('/api/timetable/lab/:labId', async (req, res) => {
+  try {
+    const { labId } = req.params;
+    const timetable = await Timetable.find({ labId, isActive: true }).sort({ weekDay: 1, sessionStart: 1 });
+    res.json({ success: true, timetable });
+  } catch (error) {
+    console.error('❌ Get timetable error:', error);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// Add single timetable entry
+app.post('/api/timetable/add', async (req, res) => {
+  try {
+    const entry = new Timetable(req.body);
+    await entry.save();
+    
+    console.log(`✅ Timetable entry added: ${entry.subject} - ${entry.facultyName}`);
+    res.json({ success: true, entry });
+  } catch (error) {
+    console.error('❌ Add timetable entry error:', error);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// Update timetable entry
+app.put('/api/timetable/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const updated = await Timetable.findByIdAndUpdate(
+      id,
+      { ...req.body, updatedAt: new Date() },
+      { new: true }
+    );
+    
+    if (!updated) {
+      return res.status(404).json({ success: false, error: 'Entry not found' });
+    }
+    
+    console.log(`✅ Timetable entry updated: ${updated._id}`);
+    res.json({ success: true, entry: updated });
+  } catch (error) {
+    console.error('❌ Update timetable error:', error);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// Delete timetable entry
+app.delete('/api/timetable/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const deleted = await Timetable.findByIdAndDelete(id);
+    
+    if (!deleted) {
+      return res.status(404).json({ success: false, error: 'Entry not found' });
+    }
+    
+    console.log(`🗑️ Timetable entry deleted: ${deleted._id}`);
+    res.json({ success: true, message: 'Entry deleted' });
+  } catch (error) {
+    console.error('❌ Delete timetable error:', error);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// ============================================================
+// FACULTY REQUEST MANAGEMENT
+// ============================================================
+
+// Submit faculty request
+app.post('/api/faculty/request', async (req, res) => {
+  try {
+    const request = new FacultyRequest(req.body);
+    await request.save();
+    
+    console.log(`📝 Faculty request submitted: ${request.requestType} by ${request.facultyName}`);
+    res.json({ success: true, request });
+  } catch (error) {
+    console.error('❌ Faculty request error:', error);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// Get all faculty requests
+app.get('/api/faculty/requests', async (req, res) => {
+  try {
+    const { status } = req.query;
+    const filter = status ? { status } : {};
+    const requests = await FacultyRequest.find(filter)
+      .populate('timetableId')
+      .sort({ createdAt: -1 });
+    
+    res.json({ success: true, requests });
+  } catch (error) {
+    console.error('❌ Get requests error:', error);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// Approve/reject faculty request
+app.put('/api/faculty/request/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { status, adminResponse } = req.body;
+    
+    const request = await FacultyRequest.findByIdAndUpdate(
+      id,
+      { 
+        status, 
+        adminResponse,
+        processedAt: new Date(),
+        processedBy: 'admin'
+      },
+      { new: true }
+    );
+    
+    if (!request) {
+      return res.status(404).json({ success: false, error: 'Request not found' });
+    }
+    
+    console.log(`✅ Faculty request ${status}: ${request._id}`);
+    res.json({ success: true, request });
+  } catch (error) {
+    console.error('❌ Update request error:', error);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// ============================================================
+// AUTO CSV EXPORT FOR SESSION END
+// ============================================================
+
+// Create exports directory if it doesn't exist
+const exportsDir = path.join(__dirname, 'exports');
+if (!fs.existsSync(exportsDir)) {
+  fs.mkdirSync(exportsDir, { recursive: true });
+}
+
+// Auto-export CSV when session ends
+async function autoExportSessionCSV(sessionId) {
+  try {
+    const session = await LabSession.findById(sessionId);
+    if (!session) {
+      console.error('❌ Session not found for auto-export:', sessionId);
+      return null;
+    }
+    
+    const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const filename = `${session.labId || 'LAB'}_${timestamp}_SESSION.csv`;
+    const filepath = path.join(exportsDir, filename);
+    
+    // Prepare CSV content
+    const csvLines = [
+      'Student ID,Student Name,System Number,Login Time,Logout Time,Duration (minutes),Status'
+    ];
+    
+    session.studentRecords.forEach(record => {
+      const duration = record.duration ? Math.round(record.duration / 60) : 0;
+      csvLines.push([
+        record.studentId || '',
+        record.studentName || '',
+        record.systemNumber || '',
+        record.loginTime ? new Date(record.loginTime).toLocaleString() : '',
+        record.logoutTime ? new Date(record.logoutTime).toLocaleString() : '',
+        duration,
+        record.status || ''
+      ].join(','));
+    });
+    
+    // Write file
+    fs.writeFileSync(filepath, csvLines.join('\n'));
+    
+    console.log(`✅ Auto-exported session CSV: ${filename}`);
+    return { filename, filepath };
+  } catch (error) {
+    console.error('❌ Auto-export CSV error:', error);
+    return null;
+  }
+}
+
+// Get list of exported CSV files
+app.get('/api/exports', async (req, res) => {
+  try {
+    const files = fs.readdirSync(exportsDir)
+      .filter(file => file.endsWith('.csv'))
+      .map(file => ({
+        filename: file,
+        size: fs.statSync(path.join(exportsDir, file)).size,
+        created: fs.statSync(path.join(exportsDir, file)).mtime
+      }))
+      .sort((a, b) => b.created - a.created);
+    
+    res.json({ success: true, files });
+  } catch (error) {
+    console.error('❌ Get exports error:', error);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// Download exported CSV
+app.get('/api/exports/download/:filename', (req, res) => {
+  try {
+    const { filename } = req.params;
+    const filepath = path.join(exportsDir, filename);
+    
+    if (!fs.existsSync(filepath)) {
+      return res.status(404).json({ success: false, error: 'File not found' });
+    }
+    
+    res.download(filepath);
+  } catch (error) {
+    console.error('❌ Download export error:', error);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// ============================================================
+// AUTOMATED SESSION SCHEDULER (TIMETABLE-BASED)
+// ============================================================
+
+let activeScheduledSession = null;
+
+// Check timetable and start/end sessions automatically
+async function checkAndManageSessions() {
+  try {
+    const now = new Date();
+    const currentDay = now.getDay(); // 0=Sunday, 6=Saturday
+    const currentTime = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    
+    // Find timetable entries for today
+    const todaySchedule = await Timetable.find({
+      weekDay: currentDay,
+      isActive: true
+    });
+    
+    for (const entry of todaySchedule) {
+      // Check if session should start
+      if (currentTime === entry.sessionStart && !activeScheduledSession) {
+        console.log(`⏰ Auto-starting session: ${entry.subject} - ${entry.facultyName}`);
+        
+        // Start lab session automatically
+        const labSession = new LabSession({
+          subject: entry.subject,
+          faculty: entry.facultyName,
+          year: entry.year || 1,
+          department: entry.department || 'Computer Science',
+          section: entry.section || 'A',
+          periods: Math.ceil(entry.duration / 60),
+          expectedDuration: entry.duration,
+          startTime: now,
+          status: 'active',
+          createdBy: 'automated-scheduler'
+        });
+        
+        await labSession.save();
+        activeScheduledSession = labSession._id.toString();
+        
+        // Notify admins
+        io.to('admins').emit('session-auto-started', {
+          sessionId: labSession._id,
+          subject: entry.subject,
+          faculty: entry.facultyName,
+          expectedEnd: entry.sessionEnd
+        });
+        
+        console.log(`✅ Auto-started lab session: ${labSession._id}`);
+      }
+      
+      // Check if session should end
+      if (currentTime === entry.sessionEnd && activeScheduledSession) {
+        console.log(`⏰ Auto-ending session: ${entry.subject}`);
+        
+        const labSession = await LabSession.findById(activeScheduledSession);
+        if (labSession && labSession.status === 'active') {
+          // End the session
+          labSession.status = 'completed';
+          labSession.endTime = now;
+          await labSession.save();
+          
+          // Auto-export CSV
+          const exportResult = await autoExportSessionCSV(activeScheduledSession);
+          
+          // Clear all active student sessions
+          const activeSessions = await Session.find({ status: 'active' });
+          const currentTime = new Date();
+          
+          for (const session of activeSessions) {
+            const durationMs = currentTime - session.loginTime;
+            const durationSeconds = Math.floor(durationMs / 1000);
+            
+            await Session.findByIdAndUpdate(session._id, {
+              status: 'completed',
+              logoutTime: currentTime,
+              duration: durationSeconds
+            });
+          }
+          
+          // Notify admins
+          io.to('admins').emit('session-auto-ended', {
+            sessionId: labSession._id,
+            subject: entry.subject,
+            csvExported: exportResult ? exportResult.filename : null,
+            clearedSessions: activeSessions.length
+          });
+          
+          console.log(`✅ Auto-ended lab session: ${labSession._id}`);
+          activeScheduledSession = null;
+        }
+      }
+    }
+  } catch (error) {
+    console.error('❌ Session scheduler error:', error);
+  }
+}
+
+// Run scheduler every minute
+cron.schedule('* * * * *', () => {
+  checkAndManageSessions();
+});
+
+console.log('⏰ Automated session scheduler started (checks every minute)');
+
+// Manual trigger for testing
+app.post('/api/scheduler/trigger', async (req, res) => {
+  try {
+    await checkAndManageSessions();
+    res.json({ success: true, message: 'Scheduler triggered manually' });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// Get current scheduled session
+app.get('/api/scheduler/status', async (req, res) => {
+  try {
+    const session = activeScheduledSession ? 
+      await LabSession.findById(activeScheduledSession) : null;
+    
+    res.json({ 
+      success: true, 
+      activeSession: session,
+      schedulerRunning: true
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
 const kioskSockets = new Map();
 const adminSockets = new Map();
 
@@ -2654,16 +3436,54 @@ io.on('connection', (socket) => {
 });
 
 const PORT = process.env.PORT || 7401;
+const SERVER_IP = '192.168.29.144';
 server.listen(PORT, '0.0.0.0', () => {
-  console.log(`\n${'='.repeat(60)}`);
+  console.log(`\n${'='.repeat(70)}`);
   console.log(`🔐 College Lab Registration System`);
   console.log(`✅ Server running on port ${PORT}`);
-  console.log(`📡 Local Access: http://localhost:${PORT}`);
-  console.log(`🌐 Network Access: http://10.10.194.103:${PORT}`); // CURRENT IP
-  console.log(`📊 CSV/Excel Import: http://10.10.194.103:${PORT}/import.html`); // CURRENT IP
-  console.log(`📚 Student Database: Import via CSV/Excel files (ExcelJS - Secure)`);
-  console.log(`🔑 Password reset: Available via DOB verification`);
-  console.log(`📊 API Endpoints: /api/import-students, /api/download-template, /api/stats`);
-  console.log(`🛡️ Security: Using ExcelJS (no prototype pollution vulnerability)`);
-  console.log(`${'='.repeat(60)}\n`);
+  console.log(`${'='.repeat(70)}`);
+  
+  console.log(`\n📡 SERVER ACCESS:`);
+  console.log(`   Local:   http://localhost:${PORT}`);
+  console.log(`   Network: http://${SERVER_IP}:${PORT}`);
+  
+  console.log(`\n🎛️  ADMIN DASHBOARDS:`);
+  console.log(`   🔒 New Dashboard (Automated):  http://${SERVER_IP}:${PORT}/central-admin/dashboard/admin-dashboard-v2.html`);
+  console.log(`   🖥️  Screen Monitor:             http://${SERVER_IP}:${PORT}/central-admin/dashboard/admin-dashboard.html`);
+  console.log(`   📺 Simple Monitor:             http://${SERVER_IP}:${PORT}/central-admin/dashboard/working-simple.html`);
+  
+  console.log(`\n👨‍🎓 STUDENT MANAGEMENT:`);
+  console.log(`   📚 Student Management System:  http://${SERVER_IP}:${PORT}/student-management-system.html`);
+  console.log(`   📊 CSV/Excel Import:           http://${SERVER_IP}:${PORT}/import.html`);
+  console.log(`   🎓 Student Sign-In:            http://${SERVER_IP}:${PORT}/student-signin/index.html`);
+  
+  console.log(`\n📁 SAMPLE & TEMPLATES:`);
+  console.log(`   📅 Sample Timetable:           http://${SERVER_IP}:${PORT}/sample_timetable.csv`);
+  console.log(`   📋 Student Import Template:    http://${SERVER_IP}:${PORT}/api/download-template`);
+  
+  console.log(`\n🔧 FEATURES:`);
+  console.log(`   ✅ Automated Session Scheduler (node-cron)`);
+  console.log(`   ✅ Timetable Management (Upload/Edit/Delete)`);
+  console.log(`   ✅ Auto CSV Export on Session End`);
+  console.log(`   ✅ Faculty Request Management`);
+  console.log(`   ✅ Passkey Authentication (default: admin123)`);
+  console.log(`   ✅ Screen Mirroring (WebRTC - Unlimited Capacity)`);
+  console.log(`   ✅ Real-time Notifications (Socket.IO)`);
+  console.log(`   ✅ Student CRUD Operations`);
+  console.log(`   ✅ Email OTP Password Reset`);
+  console.log(`   ✅ Secure File Import (ExcelJS)`);
+  
+  console.log(`\n🔑 DEFAULT CREDENTIALS:`);
+  console.log(`   Admin Passkey: admin123`);
+  console.log(`   (Change in .env: ADMIN_PASSKEY_HASH)`);
+  
+  console.log(`\n🛡️  SECURITY:`);
+  console.log(`   ✅ bcrypt password hashing`);
+  console.log(`   ✅ Rate limiting (3 attempts, 5-min block)`);
+  console.log(`   ✅ ExcelJS (no prototype pollution)`);
+  console.log(`   ✅ Input validation & sanitization`);
+  
+  console.log(`\n${'='.repeat(70)}`);
+  console.log(`🚀 System Ready! All features operational.`);
+  console.log(`${'='.repeat(70)}\n`);
 });

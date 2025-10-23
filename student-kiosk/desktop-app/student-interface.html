@@ -257,7 +257,7 @@
                     <div class="alert alert-info mt-2">
                         <i class="fas fa-info-circle"></i>
                         <strong>First-time Sign-in:</strong> 
-                        <a href="http://10.10.194.103:7401/student-signin/" target="_blank" class="alert-link">
+                        <a href="http://192.168.29.144:7401/student-signin/" target="_blank" class="alert-link">
                             Complete setup online first
                         </a>
                     </div>
@@ -763,7 +763,7 @@ Contact your lab administrator for assistance.`);
 
         async function initiateForgotPassword(studentId) {
             try {
-                const response = await fetch('http://10.10.194.103:7401/api/forgot-password-initiate', {
+                const response = await fetch('http://192.168.29.144:7401/api/forgot-password-initiate', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ studentId })
@@ -797,7 +797,7 @@ Please check:
             try {
                 addDebugLog(`📧 Sending OTP to email: ${email}`);
                 
-                const response = await fetch('http://10.10.194.103:7401/api/forgot-password-send-otp', {
+                const response = await fetch('http://192.168.29.144:7401/api/forgot-password-send-otp', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ studentId, email })
@@ -1013,7 +1013,7 @@ Please check:
             try {
                 addDebugLog(`🔄 Verifying OTP and resetting password for: ${studentId}`);
                 
-                const response = await fetch('http://10.10.194.103:7401/api/forgot-password-verify-otp', {
+                const response = await fetch('http://192.168.29.144:7401/api/forgot-password-verify-otp', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ 
@@ -1124,6 +1124,66 @@ Please check:
                 }
             }, 500);
         });
+
+        // GLOBAL INPUT FOCUS FIX - Ensures inputs remain focusable after navigation
+        // This runs continuously to maintain input interactivity
+        function ensureInputFocusability() {
+            const allInputs = document.querySelectorAll('input, textarea, select');
+            allInputs.forEach(input => {
+                // Force re-enable pointer events
+                input.style.pointerEvents = 'auto';
+                input.style.userSelect = 'text';
+                
+                // Remove any potential focus locks
+                input.removeAttribute('readonly');
+                input.removeAttribute('disabled');
+                
+                // Re-attach if not already attached
+                if (!input.dataset.focusFixed) {
+                    input.dataset.focusFixed = 'true';
+                    
+                    // Handle mousedown to force focus
+                    input.addEventListener('mousedown', function(e) {
+                        e.stopPropagation();
+                        setTimeout(() => {
+                            this.focus();
+                            if (this.setSelectionRange && this.type === 'text') {
+                                try {
+                                    this.setSelectionRange(0, this.value.length);
+                                } catch (err) {}
+                            }
+                        }, 0);
+                    }, true);
+                    
+                    // Handle click to ensure focus
+                    input.addEventListener('click', function(e) {
+                        e.stopPropagation();
+                        setTimeout(() => this.focus(), 0);
+                    }, true);
+                    
+                    // Handle focus event to ensure it stays focused
+                    input.addEventListener('focus', function() {
+                        this.style.pointerEvents = 'auto';
+                    }, true);
+                }
+            });
+        }
+        
+        // Run focus fix every 500ms to catch dynamically added inputs
+        setInterval(ensureInputFocusability, 500);
+        
+        // Also run on any DOM mutation
+        const observer = new MutationObserver(() => {
+            ensureInputFocusability();
+        });
+        
+        observer.observe(document.body, {
+            childList: true,
+            subtree: true
+        });
+        
+        // Run immediately on page load
+        ensureInputFocusability();
 
         // Update system number dropdown based on lab selection
         function updateSystemNumber() {

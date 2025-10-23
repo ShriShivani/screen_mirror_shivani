@@ -392,9 +392,88 @@
         </div>
     </div>
 
+    <!-- Edit Student Modal -->
+    <div class="modal fade" id="editStudentModal" tabindex="-1" aria-labelledby="editStudentModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-lg">
+            <div class="modal-content">
+                <div class="modal-header bg-primary text-white">
+                    <h5 class="modal-title" id="editStudentModalLabel">
+                        <i class="fas fa-edit"></i> Edit Student Information
+                    </h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <form id="editStudentForm">
+                        <input type="hidden" id="editStudentOriginalId">
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <label class="form-label">Student ID *</label>
+                                <input type="text" class="form-control" id="editStudentId" required>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Full Name *</label>
+                                <input type="text" class="form-control" id="editStudentName" required>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Email Address *</label>
+                                <input type="email" class="form-control" id="editStudentEmail" required>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Date of Birth *</label>
+                                <input type="date" class="form-control" id="editStudentDOB" required>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label">Department *</label>
+                                <select class="form-select" id="editStudentDept" required>
+                                    <option value="">Select Department</option>
+                                    <option value="Computer Science">Computer Science</option>
+                                    <option value="Information Technology">Information Technology</option>
+                                    <option value="Electronics">Electronics</option>
+                                    <option value="Mechanical">Mechanical</option>
+                                    <option value="Civil">Civil</option>
+                                    <option value="Electrical">Electrical</option>
+                                </select>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label">Academic Year *</label>
+                                <select class="form-select" id="editStudentYear" required>
+                                    <option value="">Select Year</option>
+                                    <option value="1">1st Year</option>
+                                    <option value="2">2nd Year</option>
+                                    <option value="3">3rd Year</option>
+                                    <option value="4">4th Year</option>
+                                </select>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label">Lab ID *</label>
+                                <select class="form-select" id="editStudentLab" required>
+                                    <option value="">Select Lab</option>
+                                    <option value="CC1">CC1 - Computer Lab 1</option>
+                                    <option value="CC2">CC2 - Computer Lab 2</option>
+                                    <option value="CC3">CC3 - Computer Lab 3</option>
+                                    <option value="IT1">IT1 - IT Lab 1</option>
+                                    <option value="IT2">IT2 - IT Lab 2</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div id="editStudentError" class="mt-3"></div>
+                    </form>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">
+                        <i class="fas fa-times"></i> Cancel
+                    </button>
+                    <button type="button" class="btn btn-primary" onclick="saveStudentEdit()">
+                        <i class="fas fa-save"></i> Save Changes
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
     <script>
-        const SERVER_URL = 'http://10.10.194.103:7401';
+        const SERVER_URL = 'http://192.168.29.144:7401';
         let allStudents = [];
         let filteredStudents = [];
         let uploadedFile = null;
@@ -645,22 +724,140 @@ IT2025001,Bob Johnson,bob.johnson@college.edu,1999-12-10,Information Technology,
             element.innerHTML = `<div class="alert ${alertClass}">${message}</div>`;
         }
 
-        function editStudent(studentId) {
-            // TODO: Implement edit functionality
-            alert(`Edit functionality for ${studentId} - Coming soon!`);
+        async function editStudent(studentId) {
+            // Find the student in our data
+            const student = allStudents.find(s => s.studentId === studentId);
+            if (!student) {
+                alert('Student not found!');
+                return;
+            }
+
+            // Populate the edit form
+            document.getElementById('editStudentOriginalId').value = student.studentId;
+            document.getElementById('editStudentId').value = student.studentId;
+            document.getElementById('editStudentName').value = student.name;
+            document.getElementById('editStudentEmail').value = student.email;
+            
+            // Format date for input field (YYYY-MM-DD)
+            const dob = new Date(student.dateOfBirth);
+            const formattedDate = dob.toISOString().split('T')[0];
+            document.getElementById('editStudentDOB').value = formattedDate;
+            
+            document.getElementById('editStudentDept').value = student.department;
+            document.getElementById('editStudentYear').value = student.year.toString();
+            document.getElementById('editStudentLab').value = student.labId;
+
+            // Clear any previous error messages
+            document.getElementById('editStudentError').innerHTML = '';
+
+            // Show the modal
+            const modal = new bootstrap.Modal(document.getElementById('editStudentModal'));
+            modal.show();
         }
 
-        function deleteStudent(studentId) {
-            if (confirm(`Are you sure you want to delete student ${studentId}?`)) {
-                // TODO: Implement delete functionality
-                alert(`Delete functionality for ${studentId} - Coming soon!`);
+        async function saveStudentEdit() {
+            const errorDiv = document.getElementById('editStudentError');
+            const originalId = document.getElementById('editStudentOriginalId').value;
+            
+            const updatedStudent = {
+                studentId: document.getElementById('editStudentId').value.toUpperCase(),
+                name: document.getElementById('editStudentName').value,
+                email: document.getElementById('editStudentEmail').value.toLowerCase(),
+                dateOfBirth: document.getElementById('editStudentDOB').value,
+                department: document.getElementById('editStudentDept').value,
+                year: parseInt(document.getElementById('editStudentYear').value),
+                labId: document.getElementById('editStudentLab').value
+            };
+
+            // Validate all fields
+            if (!updatedStudent.studentId || !updatedStudent.name || !updatedStudent.email || 
+                !updatedStudent.dateOfBirth || !updatedStudent.department || 
+                !updatedStudent.year || !updatedStudent.labId) {
+                errorDiv.innerHTML = '<div class="alert alert-danger">All fields are required!</div>';
+                return;
+            }
+
+            try {
+                const response = await fetch(`${SERVER_URL}/api/edit-student/${originalId}`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(updatedStudent)
+                });
+
+                const result = await response.json();
+
+                if (result.success) {
+                    // Close the modal
+                    const modal = bootstrap.Modal.getInstance(document.getElementById('editStudentModal'));
+                    modal.hide();
+
+                    // Show success message
+                    showMessage('importResults', '✅ Student information updated successfully!', 'success');
+                    
+                    // Refresh the student list instantly
+                    await refreshStudentList();
+                    updateStats();
+                    
+                    // Switch to manage tab to see the updated student
+                    const manageTab = new bootstrap.Tab(document.getElementById('manage-tab'));
+                    manageTab.show();
+                } else {
+                    errorDiv.innerHTML = `<div class="alert alert-danger">❌ Error: ${result.error}</div>`;
+                }
+            } catch (error) {
+                errorDiv.innerHTML = `<div class="alert alert-danger">❌ Network error: ${error.message}</div>`;
             }
         }
 
-        function clearAllStudents() {
+        async function deleteStudent(studentId) {
+            const student = allStudents.find(s => s.studentId === studentId);
+            if (!student) {
+                alert('Student not found!');
+                return;
+            }
+
+            if (confirm(`⚠️ Are you sure you want to delete student:\n\n${student.name} (${studentId})?\n\nThis action cannot be undone!`)) {
+                try {
+                    const response = await fetch(`${SERVER_URL}/api/delete-student/${studentId}`, {
+                        method: 'DELETE'
+                    });
+
+                    const result = await response.json();
+
+                    if (result.success) {
+                        showMessage('importResults', `✅ Student ${studentId} deleted successfully!`, 'success');
+                        await refreshStudentList();
+                        updateStats();
+                    } else {
+                        alert(`❌ Error: ${result.error}`);
+                    }
+                } catch (error) {
+                    alert(`❌ Network error: ${error.message}`);
+                }
+            }
+        }
+
+        async function clearAllStudents() {
             if (confirm('⚠️ Are you sure you want to delete ALL students?\n\nThis action cannot be undone!')) {
-                // TODO: Implement clear all functionality
-                alert('Clear all functionality - Coming soon!');
+                if (confirm('🚨 FINAL CONFIRMATION:\n\nThis will permanently delete ALL ' + allStudents.length + ' students from the database.\n\nAre you absolutely sure?')) {
+                    try {
+                        const response = await fetch(`${SERVER_URL}/api/clear-all-students`, {
+                            method: 'DELETE'
+                        });
+
+                        const result = await response.json();
+
+                        if (result.success) {
+                            showMessage('importResults', '✅ All students cleared successfully!', 'success');
+                            await refreshStudentList();
+                            updateStats();
+                        } else {
+                            alert(`❌ Error: ${result.error}`);
+                        }
+                    } catch (error) {
+                        alert(`❌ Network error: ${error.message}`);
+                    }
+                }
             }
         }
     </script>

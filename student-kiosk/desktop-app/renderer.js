@@ -3,7 +3,7 @@ let socket = null;
 let pc = null;
 let sessionId = null;
 let localStream = null;
-const serverUrl = "http://10.10.194.103:7401";
+const serverUrl = "http://192.168.29.144:7401";
 
 console.log('🎬 FIXED Renderer.js loading...');
 
